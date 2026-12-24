@@ -1,0 +1,97 @@
+{
+  "entities": {
+    "RingSession": {
+      "title": "RingSession",
+      "description": "Live World Taekwondo ring scoreboard synchronized between a Ring Host, Corner Judges, and Display devices.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string", "description": "Firebase Auth UID of the ring host operator." },
+        "memberUids": { "type": "array", "description": "Bounded list (max 10) of connected member UIDs including the host." },
+        "chungName": { "type": "string", "description": "Blue corner athlete name." },
+        "hongName": { "type": "string", "description": "Red corner athlete name." },
+        "division": { "type": "string", "description": "Division or weight class label." },
+        "chungScore": { "type": "integer", "description": "Current round score for Chung." },
+        "hongScore": { "type": "integer", "description": "Current round score for Hong." },
+        "chungGamJeoms": { "type": "integer", "description": "Current round Gam-jeoms for Chung." },
+        "hongGamJeoms": { "type": "integer", "description": "Current round Gam-jeoms for Hong." },
+        "chungRoundWins": { "type": "integer", "description": "Rounds won by Chung." },
+        "hongRoundWins": { "type": "integer", "description": "Rounds won by Hong." },
+        "currentRound": { "type": "integer", "description": "Active round number." },
+        "remainingMillis": { "type": "integer", "description": "Remaining round clock in milliseconds." },
+        "pointGap": { "type": "integer", "description": "Configured PTG threshold (0 if off)." },
+        "spinningHeadPoints": { "type": "integer", "description": "Configured turning head kick points (5 or 6)." },
+        "consensusCount": { "type": "integer", "description": "Number of judges required to confirm a technique vote (1 or 2)." },
+        "phase": {
+          "type": "string",
+          "enum": ["READY", "RUNNING", "PAUSED", "RESTING", "ROUND_ENDED", "TIEBREAKER", "MATCH_FINISHED"],
+          "description": "Current round lifecycle phase."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "CLOSED"],
+          "description": "Session lifecycle state."
+        },
+        "lastEventText": { "type": "string", "description": "Latest scoring or penalty event summary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when ring was created (client writes FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest update (client writes FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "hostUid", "memberUids", "chungName", "hongName", "division",
+        "chungScore", "hongScore", "chungGamJeoms", "hongGamJeoms",
+        "chungRoundWins", "hongRoundWins", "currentRound", "remainingMillis",
+        "pointGap", "spinningHeadPoints", "consensusCount", "phase",
+        "status", "lastEventText", "createdAt", "updatedAt"
+      ]
+    },
+    "RingMember": {
+      "title": "RingMember",
+      "description": "Connected corner judge or spectator display registered in a ring.",
+      "type": "object",
+      "properties": {
+        "memberUid": { "type": "string", "description": "UID of the connected official device." },
+        "hostUid": { "type": "string", "description": "Denormalized host UID for flat list queries." },
+        "displayLabel": { "type": "string", "description": "Label such as Judge 1 or Coach Display." },
+        "role": { "type": "string", "enum": ["HOST", "JUDGE", "DISPLAY"], "description": "Assigned role in the ring." },
+        "seatNumber": { "type": "integer", "description": "Seat number 0 for host/display or 1-4 for judges." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of join." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest heartbeat." }
+      },
+      "required": ["memberUid", "hostUid", "displayLabel", "role", "seatNumber", "createdAt", "updatedAt"]
+    },
+    "JudgeVote": {
+      "title": "JudgeVote",
+      "description": "Real-time scoring signal submitted by a corner judge device for consensus evaluation by the Ring Host.",
+      "type": "object",
+      "properties": {
+        "judgeUid": { "type": "string", "description": "UID of the submitting corner judge." },
+        "hostUid": { "type": "string", "description": "Denormalized host UID for flat list queries." },
+        "judgeLabel": { "type": "string", "description": "Short label such as J1, J2, J3." },
+        "corner": { "type": "string", "enum": ["CHUNG", "HONG"], "description": "Target scoring corner." },
+        "technique": {
+          "type": "string",
+          "enum": ["PUNCH", "TRUNK_KICK", "HEAD_KICK", "SPIN_TRUNK", "SPIN_HEAD"],
+          "description": "Technique judged valid."
+        },
+        "roundNumber": { "type": "integer", "description": "Round number when vote was pressed." },
+        "clientEpochMs": { "type": "integer", "description": "Local epoch ms for consensus window grouping." },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "EXPIRED"], "description": "Consensus resolution state." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of submission." }
+      },
+      "required": ["judgeUid", "hostUid", "judgeLabel", "corner", "technique", "roundNumber", "clientEpochMs", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/rings/{ringCode}": {
+      "schema": { "$ref": "#/entities/RingSession" },
+      "description": "Live synchronized Taekwondo ring session keyed by a 6-character join code."
+    },
+    "/rings/{ringCode}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/RingMember" },
+      "description": "Connected corner judges and display devices inside a ring."
+    },
+    "/rings/{ringCode}/votes/{voteId}": {
+      "schema": { "$ref": "#/entities/JudgeVote" },
+      "description": "Live scoring signals from corner judge devices awaiting host consensus."
+    }
+  }
+}

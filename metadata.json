@@ -1,0 +1,6 @@
+{
+  "name": "TKD Score",
+  "description": "World Taekwondo match scoring scoreboard with automated Gam-jeom point deductions, 2-point penalty rule under 10 seconds, flashing final-10-second timer, Best-of-3 tracking, and offline match history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

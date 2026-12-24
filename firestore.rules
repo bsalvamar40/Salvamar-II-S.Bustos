@@ -1,0 +1,225 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRingCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRingPhase(p) {
+      return p in ['READY', 'RUNNING', 'PAUSED', 'RESTING', 'ROUND_ENDED', 'TIEBREAKER', 'MATCH_FINISHED'];
+    }
+
+    function isValidRingSession(data) {
+      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 10 &&
+        data.memberUids[0] is string &&
+        data.chungName is string && data.chungName.size() >= 1 && data.chungName.size() <= 40 &&
+        data.hongName is string && data.hongName.size() >= 1 && data.hongName.size() <= 40 &&
+        data.division is string && data.division.size() >= 1 && data.division.size() <= 60 &&
+        data.chungScore is int && data.chungScore >= 0 && data.chungScore <= 200 &&
+        data.hongScore is int && data.hongScore >= 0 && data.hongScore <= 200 &&
+        data.chungGamJeoms is int && data.chungGamJeoms >= 0 && data.chungGamJeoms <= 20 &&
+        data.hongGamJeoms is int && data.hongGamJeoms >= 0 && data.hongGamJeoms <= 20 &&
+        data.chungRoundWins is int && data.chungRoundWins >= 0 && data.chungRoundWins <= 5 &&
+        data.hongRoundWins is int && data.hongRoundWins >= 0 && data.hongRoundWins <= 5 &&
+        data.currentRound is int && data.currentRound >= 1 && data.currentRound <= 5 &&
+        data.remainingMillis is int && data.remainingMillis >= 0 && data.remainingMillis <= 600000 &&
+        data.pointGap is int && data.pointGap >= 0 && data.pointGap <= 50 &&
+        data.spinningHeadPoints is int && (data.spinningHeadPoints == 5 || data.spinningHeadPoints == 6) &&
+        data.consensusCount is int && (data.consensusCount == 1 || data.consensusCount == 2) &&
+        isValidRingPhase(data.phase) &&
+        data.status in ['ACTIVE', 'CLOSED'] &&
+        data.lastEventText is string && data.lastEventText.size() <= 160 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRingMember(data) {
+      return data.memberUid is string && data.memberUid.size() >= 1 && data.memberUid.size() <= 128 &&
+        data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.displayLabel is string && data.displayLabel.size() >= 1 && data.displayLabel.size() <= 40 &&
+        data.role in ['HOST', 'JUDGE', 'DISPLAY'] &&
+        data.seatNumber is int && data.seatNumber >= 0 && data.seatNumber <= 4 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidJudgeVote(data) {
+      return data.judgeUid is string && data.judgeUid.size() >= 1 && data.judgeUid.size() <= 128 &&
+        data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.judgeLabel is string && data.judgeLabel.size() >= 1 && data.judgeLabel.size() <= 30 &&
+        data.corner in ['CHUNG', 'HONG'] &&
+        data.technique in ['PUNCH', 'TRUNK_KICK', 'HEAD_KICK', 'SPIN_TRUNK', 'SPIN_HEAD'] &&
+        data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 5 &&
+        data.clientEpochMs is int && data.clientEpochMs > 0 &&
+        data.status in ['PENDING', 'ACCEPTED', 'EXPIRED'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /rings/{ringCode} {
+      // Allow lookup by exact 6-char Ring Code so corner judges can join without exposing PII
+      allow get: if isSignedIn() && isValidRingCode(ringCode);
+
+      // List strictly restricted to rings where the caller is a member
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+        isValidRingCode(ringCode) &&
+        incoming().keys().hasAll([
+          'hostUid', 'memberUids', 'chungName', 'hongName', 'division',
+          'chungScore', 'hongScore', 'chungGamJeoms', 'hongGamJeoms',
+          'chungRoundWins', 'hongRoundWins', 'currentRound', 'remainingMillis',
+          'pointGap', 'spinningHeadPoints', 'consensusCount', 'phase',
+          'status', 'lastEventText', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'hostUid', 'memberUids', 'chungName', 'hongName', 'division',
+          'chungScore', 'hongScore', 'chungGamJeoms', 'hongGamJeoms',
+          'chungRoundWins', 'hongRoundWins', 'currentRound', 'remainingMillis',
+          'pointGap', 'spinningHeadPoints', 'consensusCount', 'phase',
+          'status', 'lastEventText', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().memberUids.size() == 1 &&
+        incoming().memberUids[0] == request.auth.uid &&
+        incoming().status == 'ACTIVE' &&
+        isValidRingSession(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidRingCode(ringCode) &&
+        isValidRingSession(incoming()) &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt && (
+          // Action 1: Host pushes live scoreboard updates or closes session
+          (existing().hostUid == request.auth.uid &&
+            existing().status == 'ACTIVE' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'chungName', 'hongName', 'division',
+              'chungScore', 'hongScore', 'chungGamJeoms', 'hongGamJeoms',
+              'chungRoundWins', 'hongRoundWins', 'currentRound', 'remainingMillis',
+              'pointGap', 'spinningHeadPoints', 'consensusCount', 'phase',
+              'status', 'lastEventText', 'updatedAt'
+            ])) ||
+          // Action 2: Authenticated judge/display joins an active ring
+          (existing().status == 'ACTIVE' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+            request.auth.uid in incoming().memberUids &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+            incoming().memberUids.size() <= 10) ||
+          // Action 3: Non-host member leaves the ring
+          (request.auth.uid != existing().hostUid &&
+            request.auth.uid in existing().memberUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+            !(request.auth.uid in incoming().memberUids) &&
+            existing().memberUids.hasAll(incoming().memberUids))
+        );
+
+      allow delete: if isSignedIn() &&
+        isValidRingCode(ringCode) &&
+        existing().hostUid == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn() &&
+          isValidRingCode(ringCode) &&
+          isValidId(memberUid) &&
+          (resource == null ||
+            memberUid == request.auth.uid ||
+            existing().hostUid == request.auth.uid ||
+            existing().memberUid == request.auth.uid);
+
+        // Flat list check with ZERO get() calls
+        allow list: if isSignedIn() &&
+          (resource.data.hostUid == request.auth.uid || resource.data.memberUid == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+          isValidRingCode(ringCode) &&
+          isValidId(memberUid) &&
+          memberUid == request.auth.uid &&
+          incoming().keys().hasAll(['memberUid', 'hostUid', 'displayLabel', 'role', 'seatNumber', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['memberUid', 'hostUid', 'displayLabel', 'role', 'seatNumber', 'createdAt', 'updatedAt']) &&
+          incoming().memberUid == request.auth.uid &&
+          isValidRingMember(incoming()) &&
+          exists(/databases/$(database)/documents/rings/$(ringCode)) &&
+          get(/databases/$(database)/documents/rings/$(ringCode)).data.hostUid == incoming().hostUid &&
+          request.auth.uid in get(/databases/$(database)/documents/rings/$(ringCode)).data.memberUids;
+
+        allow update: if isSignedIn() &&
+          isValidRingCode(ringCode) &&
+          isValidId(memberUid) &&
+          isValidRingMember(incoming()) &&
+          incoming().memberUid == existing().memberUid &&
+          incoming().hostUid == existing().hostUid &&
+          incoming().createdAt == existing().createdAt &&
+          (existing().memberUid == request.auth.uid || existing().hostUid == request.auth.uid) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayLabel', 'role', 'seatNumber', 'updatedAt']);
+
+        allow delete: if isSignedIn() &&
+          isValidRingCode(ringCode) &&
+          isValidId(memberUid) &&
+          (existing().memberUid == request.auth.uid || existing().hostUid == request.auth.uid);
+      }
+
+      match /votes/{voteId} {
+        allow get: if isSignedIn() &&
+          isValidRingCode(ringCode) &&
+          isValidId(voteId) &&
+          (resource == null ||
+            existing().hostUid == request.auth.uid ||
+            existing().judgeUid == request.auth.uid);
+
+        // Flat list check with ZERO get() calls
+        allow list: if isSignedIn() &&
+          (resource.data.hostUid == request.auth.uid || resource.data.judgeUid == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+          isValidRingCode(ringCode) &&
+          isValidId(voteId) &&
+          incoming().keys().hasAll(['judgeUid', 'hostUid', 'judgeLabel', 'corner', 'technique', 'roundNumber', 'clientEpochMs', 'status', 'createdAt']) &&
+          incoming().keys().hasOnly(['judgeUid', 'hostUid', 'judgeLabel', 'corner', 'technique', 'roundNumber', 'clientEpochMs', 'status', 'createdAt']) &&
+          incoming().judgeUid == request.auth.uid &&
+          incoming().status == 'PENDING' &&
+          isValidJudgeVote(incoming()) &&
+          exists(/databases/$(database)/documents/rings/$(ringCode)) &&
+          get(/databases/$(database)/documents/rings/$(ringCode)).data.status == 'ACTIVE' &&
+          get(/databases/$(database)/documents/rings/$(ringCode)).data.hostUid == incoming().hostUid &&
+          request.auth.uid in get(/databases/$(database)/documents/rings/$(ringCode)).data.memberUids;
+
+        allow update: if isSignedIn() &&
+          isValidRingCode(ringCode) &&
+          isValidId(voteId) &&
+          isValidJudgeVote(incoming()) &&
+          existing().hostUid == request.auth.uid &&
+          existing().status == 'PENDING' &&
+          incoming().status in ['ACCEPTED', 'EXPIRED'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+        allow delete: if isSignedIn() &&
+          isValidRingCode(ringCode) &&
+          isValidId(voteId) &&
+          (existing().hostUid == request.auth.uid || existing().judgeUid == request.auth.uid);
+      }
+    }
+  }
+}
